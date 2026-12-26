@@ -34,17 +34,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install --quiet xcodegen
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 20 \
+            -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" --version
 
       - name: Verify Xcode toolchain
         run: xcodebuild -version
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate
 
       - name: Build Yoo for iPhone (unsigned Release)
         run: >-
