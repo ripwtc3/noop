@@ -27,7 +27,8 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    # The upstream iOS target uses iOS 26 SDK APIs; macOS 15 ships an older Xcode SDK.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -38,6 +39,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: brew install --quiet xcodegen
+
+      - name: Verify Xcode toolchain
+        run: xcodebuild -version
 
       - name: Generate Xcode project
         run: xcodegen generate
