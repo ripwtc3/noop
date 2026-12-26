@@ -1,0 +1,85 @@
+name: Yoo iOS build
+
+on:
+  push:
+    branches:
+      - yoo/ios-personal-build
+    paths:
+      - 'Strand/**'
+      - 'StrandiOS/**'
+      - 'StrandiOSShared/**'
+      - 'StrandiOSWidgets/**'
+      - 'NOOPWatch/**'
+      - 'NOOPWatchComplications/**'
+      - 'Packages/**'
+      - 'Config/**'
+      - 'project.yml'
+      - 'Tools/prepare-ios-sideload-app.sh'
+      - '.github/workflows/yoo-ios-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yoo-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    # Keep the iOS 26 SDK requirement while trying the separate Intel macOS runner pool.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 20 \
+            -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" --version
+
+      - name: Verify Xcode toolchain
+        run: xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate
+
+      - name: Build Yoo for iPhone (unsigned Release)
+        run: >-
+          xcodebuild -scheme NOOPiOS -configuration Release
+          -destination 'generic/platform=iOS'
+          -derivedDataPath build/dd
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          build
+
+      - name: Package sideload IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP" || { echo "iOS .app not found"; exit 1; }
+          rm -rf "$APP/Watch"
+          test -d "$APP/PlugIns/NOOPWidgets.appex" || {
+            echo "NOOPWidgets.appex missing from build"; exit 1;
+          }
+          bash Tools/prepare-ios-sideload-app.sh "$APP"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qr Yoo-ios-unsigned.ipa Payload
+          unzip -t Yoo-ios-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yoo-iOS-unsigned-IPA
+          path: Yoo-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
